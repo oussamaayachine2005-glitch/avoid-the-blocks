@@ -1,0 +1,401 @@
+<!doctype html>
+<!--
+  Avoid the Blocks - لعبة تجنب العقبات
+  ملف واحد: HTML + CSS + JavaScript
+  مميزات النسخة الاحترافية المبسطة:
+   - شاشة بداية مع زر ابدأ
+   - لاعب يتحرك يمينًا ويسارًا بالكيبورد أو باللمس
+   - عقبات تسقط بسرعة متزايدة مع الوقت
+   - عداد نقاط و أعلى نتيجة مخزنة في localStorage
+   - زر إيقاف/استئناف وإعادة تشغيل
+   - تأثير تصادم (بسيط) وصوتيات باستخدام WebAudio
+   - متجاوبة مع الشاشات الصغيرة والكبيرة
+
+  حفظ الملف باسم: avoid-the-blocks.html ثم افتحه في المتصفح.
+-->
+<html lang="ar">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Avoid the Blocks - تجنّب العقبات</title>
+<style>
+  :root{
+    --bg1: #071236;
+    --bg2: #0f2a4a;
+    --accent: #ffd166;
+    --player: #06d6a0;
+    --danger: #ef476f;
+    --panel: rgba(255,255,255,0.05);
+    --radius: 10px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter, system-ui, "Segoe UI", Roboto, "Noto Sans", Arial}
+  body{background:linear-gradient(180deg,var(--bg1),var(--bg2));color:#fff;display:flex;align-items:center;justify-content:center;padding:20px}
+
+  .game-wrap{width:100%;max-width:900px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.05));border-radius:14px;padding:18px;display:flex;gap:18px}
+  .left{flex:1;display:flex;flex-direction:column;align-items:center}
+  .right{width:220px}
+
+  /* ملعب اللعب */
+  .arena{
+    width:100%;height:640px;max-height:80vh;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.06));border-radius:12px;overflow:hidden;position:relative;border:1px solid rgba(255,255,255,0.03)
+  }
+
+  /* اللاعب */
+  .player{
+    position:absolute;bottom:20px;width:56px;height:56px;border-radius:10px;background:linear-gradient(180deg,var(--player),#03a884);display:flex;align-items:center;justify-content:center;font-weight:700;box-shadow:0 8px 20px rgba(2,6,23,0.6)
+  }
+
+  /* العقبات */
+  .ob{position:absolute;top:-120px;border-radius:8px;box-shadow:0 8px 18px rgba(2,6,23,0.45);display:flex;align-items:center;justify-content:center;color:#061016;font-weight:700}
+
+  /* لوحة التحكم اليمنى */
+  .panel{background:var(--panel);padding:12px;border-radius:10px}
+  h2{margin:0 0 8px 0;font-size:16px}
+  .score{font-size:28px;font-weight:800;color:var(--accent);margin-bottom:8px}
+  .small{font-size:13px;color:rgba(255,255,255,0.75)}
+  button{width:100%;padding:8px 10px;border-radius:10px;border:none;background:#0ea5a4;color:#042028;font-weight:700;cursor:pointer}
+  button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#fff}
+  .controls{display:flex;gap:8px;margin-top:10px}
+
+  /* شاشات-overlay */
+  .overlay{position:absolute;inset:0;background:linear-gradient(180deg, rgba(2,6,23,0.6), rgba(2,6,23,0.5));display:flex;align-items:center;justify-content:center;flex-direction:column;z-index:40}
+  .panel-card{background:linear-gradient(180deg,#06213b,#07314e);padding:18px;border-radius:12px;text-align:center;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+  .big{font-size:28px;font-weight:800;margin:6px 0}
+  .muted{color:rgba(255,255,255,0.7)}
+
+  /* أزرار اللمس في الأسفل للموبايل */
+  .touch-controls{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:12px;gap:14px;z-index:50}
+  .touch-btn{width:66px;height:66px;border-radius:50%;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);font-weight:800}
+
+  /* مؤثرات اصطدام — جسيمات */
+  .particle{position:absolute;width:10px;height:10px;border-radius:50%;opacity:0.9}
+
+  @media (max-width:880px){
+    .game-wrap{flex-direction:column}
+    .right{width:100%}
+    .touch-controls{display:flex}
+  }
+</style>
+</head>
+<body>
+<div class="game-wrap">
+  <div class="left">
+    <div id="arena" class="arena">
+      <!-- شاشات البداية / إنهاء / وقوف -->
+      <div id="startScreen" class="overlay">
+        <div class="panel-card">
+          <div class="big">Avoid the Blocks</div>
+          <div class="muted">حرك الشخصية يمينًا ويسارًا لتفادي العقبات المتساقطة</div>
+          <div style="height:10px"></div>
+          <button id="startBtn">ابدأ اللعب</button>
+          <div style="height:10px"></div>
+          <div class="small">استخدم الأسهم ← → أو اللمس على الشاشات الصغيرة</div>
+        </div>
+      </div>
+
+      <div id="gameOverScreen" class="overlay" style="display:none">
+        <div class="panel-card">
+          <div class="big">انتهت اللعبة</div>
+          <div id="finalScore" style="font-size:18px;margin:6px 0"></div>
+          <div id="bestScore" class="muted" style="margin-bottom:12px"></div>
+          <div class="controls">
+            <button id="retryBtn">أعد المحاولة</button>
+            <button id="backBtn" class="secondary">العودة للقائمة</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pauseScreen" class="overlay" style="display:none">
+        <div class="panel-card">
+          <div class="big">موقوف مؤقتًا</div>
+          <div style="height:8px"></div>
+          <div class="controls">
+            <button id="resumeBtn">استئناف</button>
+            <button id="menuBtn" class="secondary">القائمة</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- اللاعب -->
+      <div id="player" class="player" style="left:calc(50% - 28px);">👾</div>
+
+      <!-- صندوق الجسيمات -->
+
+      <!-- أزرار اللمس للمتحكم -->
+      <div class="touch-controls" id="touchControls">
+        <div class="touch-btn" id="leftTouch">◀</div>
+        <div class="touch-btn" id="rightTouch">▶</div>
+      </div>
+    </div>
+
+    <div style="height:12px"></div>
+    <div style="display:flex;gap:8px;align-items:center;justify-content:center;width:100%">
+      <button id="pauseBtn" class="secondary">إيقاف/استئناف</button>
+      <button id="muteBtn">كتم الصوت</button>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="panel">
+      <h2>لوحة المعلومات</h2>
+      <div class="small">النقاط</div>
+      <div id="score" class="score">0</div>
+      <div class="small">أعلى نتيجة</div>
+      <div id="high" style="font-weight:700;font-size:18px;color:var(--accent)">0</div>
+      <div style="height:8px"></div>
+      <div class="small">السرعة الحالية</div>
+      <div id="spd" style="font-weight:700">0</div>
+      <div style="height:8px"></div>
+      <div class="small">إحصائيات</div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="spawnBtn" class="secondary">تجربة موجة</button>
+        <button id="clearBtn">مسح العقبات</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/*
+  منطق اللعبة (JavaScript)
+  - نستخدم requestAnimationFrame للحركة
+  - العقبات عبارة عن عناصر DOM يتم تحريكها بتغير top
+  - يتبع النظام delta time للسرعة
+*/
+
+const arena = document.getElementById('arena');
+const playerEl = document.getElementById('player');
+const scoreEl = document.getElementById('score');
+const highEl = document.getElementById('high');
+const spdEl = document.getElementById('spd');
+const startScreen = document.getElementById('startScreen');
+const startBtn = document.getElementById('startBtn');
+const gameOverScreen = document.getElementById('gameOverScreen');
+const finalScore = document.getElementById('finalScore');
+const bestScore = document.getElementById('bestScore');
+const retryBtn = document.getElementById('retryBtn');
+const backBtn = document.getElementById('backBtn');
+const pauseBtn = document.getElementById('pauseBtn');
+const pauseScreen = document.getElementById('pauseScreen');
+const resumeBtn = document.getElementById('resumeBtn');
+const menuBtn = document.getElementById('menuBtn');
+const spawnBtn = document.getElementById('spawnBtn');
+const clearBtn = document.getElementById('clearBtn');
+const muteBtn = document.getElementById('muteBtn');
+const leftTouch = document.getElementById('leftTouch');
+const rightTouch = document.getElementById('rightTouch');
+
+let arenaRect;
+let player = {
+  x:0, width:56, height:56, speed:600 // px per second
+};
+let moving = {left:false, right:false};
+let obstacles = []; // كل عقبة: {el, x, y, w, h, speed}
+let particles = [];
+let score = 0;
+let high = Number(localStorage.getItem('avoid_high') || 0);
+let running = false;
+let paused = false;
+let lastTime = 0;
+let spawnTimer = 0;
+let spawnInterval = 1.0; // ثانية
+let baseSpeed = 140; // سرعة سقوط أولية
+let difficultyTimer = 0;
+let muted = false;
+
+highEl.textContent = high;
+
+// WebAudio بسيط للأصوات
+let audioCtx = null;
+function ensureAudio(){ if(audioCtx) return; audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+function beep(freq, duration=0.08, vol=0.08){ if(muted) return; ensureAudio(); const o = audioCtx.createOscillator(); const g = audioCtx.createGain(); o.connect(g); g.connect(audioCtx.destination); g.gain.value=vol; o.frequency.value=freq; o.start(); o.stop(audioCtx.currentTime + duration); }
+
+function createObstacle(){
+  const arenaW = arenaRect.width;
+  // عرض عشوائي بين 12% و 36% من العرض
+  const w = Math.max(32, Math.round((Math.random()*0.24 + 0.12) * arenaW));
+  const x = Math.floor(Math.random() * (arenaW - w));
+  const el = document.createElement('div');
+  el.className = 'ob';
+  el.style.width = w + 'px';
+  el.style.height = (Math.random()*30 + 30) + 'px';
+  el.style.left = x + 'px';
+  el.style.top = '-120px';
+  el.style.background = randomGradient();
+  el.textContent = '';
+  arena.appendChild(el);
+  const speed = baseSpeed + Math.random()*80 + (score*0.5); // يزيد قليلاً مع النقاط
+  obstacles.push({el,x,y:-120,w, h: parseInt(el.style.height), speed});
+}
+
+function randomGradient(){
+  const a = Math.floor(Math.random()*220)+20;
+  const b = Math.floor(Math.random()*220)+20;
+  const c = Math.floor(Math.random()*220)+20;
+  return `linear-gradient(180deg, rgba(${a},${b},${c},0.95), rgba(${Math.max(0,a-40)},${Math.max(0,b-40)},${Math.max(0,c-40)},0.95))`;
+}
+
+function startGame(){
+  // إعادة إعداد الحالات
+  arenaRect = arena.getBoundingClientRect();
+  score = 0; scoreEl.textContent = score;
+  spawnInterval = 1.0; baseSpeed = 140; difficultyTimer = 0; spawnTimer = 0;
+  // مسح العقبات القديمة
+  obstacles.forEach(o=>o.el.remove()); obstacles = [];
+  particles.forEach(p=>p.el.remove()); particles = [];
+  // وضع اللاعب في المنتصف
+  player.x = (arenaRect.width - player.width)/2;
+  updatePlayerEl();
+  running = true; paused = false; lastTime = performance.now();
+  startScreen.style.display = 'none'; gameOverScreen.style.display = 'none'; pauseScreen.style.display = 'none';
+  requestAnimationFrame(loop);
+  beep(880,0.08,0.08);
+}
+
+function endGame(){
+  running = false;
+  finalScore.textContent = 'نقاطك: ' + score;
+  if(score > high){ high = score; localStorage.setItem('avoid_high', high); }
+  bestScore.textContent = 'أعلى نتيجة: ' + high;
+  highEl.textContent = high;
+  gameOverScreen.style.display = 'flex';
+  beep(150,0.25,0.12);
+  // تأثير بسيط: جسيمات عند موضع اللاعب
+  createExplosion(player.x + player.width/2, arenaRect.height - 40);
+}
+
+function pauseGame(){ if(!running) return; paused = !paused; pauseScreen.style.display = paused ? 'flex':'none'; if(!paused) { lastTime = performance.now(); requestAnimationFrame(loop);} }
+
+function updatePlayerEl(){ playerEl.style.left = player.x + 'px'; }
+
+function loop(now){
+  if(!running || paused) return;
+  const dt = Math.min(0.033, (now - lastTime)/1000); // cap dt
+  lastTime = now;
+
+  // حركة اللاعب
+  if(moving.left) player.x -= player.speed * dt;
+  if(moving.right) player.x += player.speed * dt;
+  // حدود الملعب
+  player.x = Math.max(8, Math.min(player.x, arenaRect.width - player.width - 8));
+  updatePlayerEl();
+
+  // توليد عقبات
+  spawnTimer += dt;
+  if(spawnTimer >= spawnInterval){ spawnTimer = 0; createObstacle(); }
+
+  // زيادة الصعوبة بمرور الوقت
+  difficultyTimer += dt;
+  if(difficultyTimer > 5){ difficultyTimer = 0; spawnInterval = Math.max(0.35, spawnInterval - 0.05); baseSpeed += 6; }
+
+  // تحريك العقبات
+  for(let i=obstacles.length-1;i>=0;i--){
+    const o = obstacles[i]; o.y += o.speed * dt; o.el.style.top = o.y + 'px';
+    // اصطدام مع اللاعب؟
+    if(intersects(o)){
+      // حذف العنصر
+      o.el.remove(); obstacles.splice(i,1);
+      // تأثير وانهاء اللعبة
+      if(!muted) beep(120,0.14,0.16);
+      createExplosion(o.x + o.w/2, o.y + o.h/2);
+      endGame(); return; // نخرج لتجنب مواصلة الحلقة
+    }
+    // لو خرج من الأسفل
+    if(o.y > arenaRect.height + 80){
+      o.el.remove(); obstacles.splice(i,1);
+      // نقاط عند تفادي العقبة
+      score += 10; scoreEl.textContent = score; if(score % 50 === 0) beep(900,0.05,0.04);
+    }
+  }
+
+  // تحديث جسيمات
+  for(let i=particles.length-1;i>=0;i--){
+    const p = particles[i]; p.vy += 400 * dt; p.x += p.vx*dt; p.y += p.vy*dt; p.el.style.left = p.x+'px'; p.el.style.top = p.y+'px'; p.life -= dt; p.el.style.opacity = Math.max(0, p.life/1.0);
+    if(p.life <= 0){ p.el.remove(); particles.splice(i,1); }
+  }
+
+  // تحديث عرض السرعة
+  spdEl.textContent = Math.round(baseSpeed + 0);
+
+  requestAnimationFrame(loop);
+}
+
+function intersects(o){
+  // مستطيل اللاعب
+  const px = player.x, py = arenaRect.height - player.height - 20, pw = player.width, ph = player.height;
+  const ox = o.x, oy = o.y, ow = o.w, oh = o.h;
+  // تصحيح: بعض العقبات لها top سالب أولاً
+  if(oy < -200) return false;
+  return !(px + pw < ox || px > ox + ow || py + ph < oy || py > oy + oh);
+}
+
+function createExplosion(cx, cy){
+  const count = 14;
+  for(let i=0;i<count;i++){
+    const el = document.createElement('div'); el.className='particle';
+    const size = Math.random()*8 + 6; el.style.width = size+'px'; el.style.height = size+'px';
+    el.style.left = cx + 'px'; el.style.top = cy + 'px';
+    el.style.background = randomColor();
+    arena.appendChild(el);
+    particles.push({el,x:cx,y:cy,vx:(Math.random()-0.5)*380, vy:(Math.random()-0.9)*260, life: 0.9});
+  }
+}
+
+function randomColor(){
+  const palette = ['#ffd166','#06d6a0','#118ab2','#ef476f','#8338ec'];
+  return palette[Math.floor(Math.random()*palette.length)];
+}
+
+// مدخلات لوحة المفاتيح
+window.addEventListener('keydown', e=>{
+  if(!running) return;
+  if(e.key === 'ArrowLeft' || e.key === 'a') moving.left = true;
+  if(e.key === 'ArrowRight' || e.key === 'd') moving.right = true;
+  if(e.key === 'Escape') pauseGame();
+});
+window.addEventListener('keyup', e=>{ if(e.key === 'ArrowLeft' || e.key === 'a') moving.left = false; if(e.key === 'ArrowRight' || e.key === 'd') moving.right = false; });
+
+// تحكم باللمس
+leftTouch && leftTouch.addEventListener('touchstart', e=>{ e.preventDefault(); moving.left = true; });
+leftTouch && leftTouch.addEventListener('touchend', e=>{ moving.left=false; });
+rightTouch && rightTouch.addEventListener('touchstart', e=>{ e.preventDefault(); moving.right = true; });
+rightTouch && rightTouch.addEventListener('touchend', e=>{ moving.right=false; });
+
+// سحب اللمس على الساحة: تحريك الى موقع اللمس
+let dragging = false;
+arena.addEventListener('touchstart', e=>{
+  const t = e.touches[0]; const rect = arena.getBoundingClientRect(); const tx = t.clientX - rect.left; player.x = Math.max(8, Math.min(tx - player.width/2, rect.width - player.width - 8)); updatePlayerEl(); dragging=true;
+});
+arena.addEventListener('touchmove', e=>{ if(!dragging) return; const t = e.touches[0]; const rect = arena.getBoundingClientRect(); const tx = t.clientX - rect.left; player.x = Math.max(8, Math.min(tx - player.width/2, rect.width - player.width - 8)); updatePlayerEl(); });
+arena.addEventListener('touchend', e=>{ dragging=false; });
+
+// أزرار الشاشة
+startBtn.addEventListener('click', ()=>{ startGame(); });
+retryBtn.addEventListener('click', ()=>{ startGame(); });
+backBtn.addEventListener('click', ()=>{ gameOverScreen.style.display='none'; startScreen.style.display='flex'; });
+pauseBtn.addEventListener('click', ()=>{ pauseGame(); });
+resumeBtn.addEventListener('click', ()=>{ pauseGame(); });
+menuBtn.addEventListener('click', ()=>{ paused=false; running=false; pauseScreen.style.display='none'; gameOverScreen.style.display='none'; startScreen.style.display='flex'; });
+
+spawnBtn.addEventListener('click', ()=>{ // موجة تجريبية
+  for(let i=0;i<3;i++){ setTimeout(()=>createObstacle(), i*220); }
+});
+clearBtn.addEventListener('click', ()=>{ obstacles.forEach(o=>o.el.remove()); obstacles=[]; });
+
+muteBtn.addEventListener('click', ()=>{ muted = !muted; muteBtn.textContent = muted ? 'تشغيل الصوت' : 'كتم الصوت'; if(!muted) beep(880,0.06,0.06); });
+
+// ضبط حجم اللاعب ونقله عند تحميل الصفحة
+function onResize(){ arenaRect = arena.getBoundingClientRect(); if(!running){ player.x = (arenaRect.width - player.width)/2; updatePlayerEl(); } }
+window.addEventListener('resize', onResize);
+window.addEventListener('orientationchange', onResize);
+
+// ابدأ الشاشة مع تأثير ترحيبي
+(function init(){ onResize(); // تأثير دخول
+  playerEl.style.transition = 'transform 0.25s ease'; playerEl.style.transform = 'translateY(6px)'; setTimeout(()=>playerEl.style.transform='translateY(0)', 100);
+  // تلميح: بدء التشغيل بالضغط
+})();
+
+</script>
+</body>
+</html>
